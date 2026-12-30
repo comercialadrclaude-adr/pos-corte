@@ -23,9 +23,8 @@
       </div>
       <nav class="tabs" id="nav-tabs" aria-label="Seções"></nav>
       <div class="actions">
-        <button class="btn" id="btn-pasta" type="button"></button>
-        <button class="btn" id="btn-atualizar" type="button"></button>
-        <button class="btn" id="btn-importar" type="button"></button>
+        <button class="btn" id="btn-atualizar" type="button" data-pasta-atualizar></button>
+        <button class="btn" id="btn-importar" type="button" data-pasta-ignora></button>
         <span class="sep" aria-hidden="true"></span>
         <button class="btn" id="btn-excel" type="button"></button>
         <button class="btn" id="btn-pdf" type="button"></button>
@@ -57,7 +56,6 @@
 </div>
 
 <input type="file" id="inp-files" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
-<input type="file" id="inp-folder" webkitdirectory multiple hidden>
 
 <script>
 /*INLINE:frentes*/
@@ -67,6 +65,9 @@
 </script>
 <script>
 /*INLINE:exportar*/
+</script>
+<script>
+/*INLINE:pasta*/
 </script>
 <script>
 /*INLINE:app*/

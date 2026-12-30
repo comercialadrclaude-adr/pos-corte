@@ -5,7 +5,7 @@ Painel em **um único arquivo HTML** que lê planilhas Excel (`.xlsx`) de uma pa
 ## Usar
 
 1. Abra `Acompanhamento_Pos_Corte.html` no Chrome ou no Edge (duplo clique).
-2. **Conectar pasta** → escolha a pasta sincronizada do OneDrive (ou **Importar Excel** para escolher arquivos).
+2. A pasta vem da Central de links: o painel acha nela a pasta "Pós-Corte" e lê sozinho (ou use **Importar Excel** para escolher arquivos).
 3. **Atualizar** para reler; com acesso contínuo, a leitura é automática a cada 60 s com a página visível.
 
 Regras, formatos aceitos, limites e validações: veja [`Projeto_Pos_Corte.md`](Projeto_Pos_Corte.md). Prompt para continuar o desenvolvimento: [`Prompt_Projeto_Pos_Corte.md`](Prompt_Projeto_Pos_Corte.md).
@@ -47,3 +47,14 @@ Observações: a página publicada é pública (quem tiver a URL a vê, mas só 
 ## Bases de campo
 
 A aba **Bases de campo** recebe as bases geradas pela estratégia que saem para campo (precisam ter a coluna **Matrícula**). O cruzamento é pela matrícula com o histórico da base principal, sempre só com os serviços de pós-corte (110010/110011/110012, 210010/210011/210012 e 310010/310011/310012): a matrícula está percorrida quando há atividade Exec/Exoc dela (vale a mais recente). Havendo "Data da base" (tirada do nome do arquivo, editável no cartão), conta só atividade a partir dela. Por base, o painel mostra total da base, data que subiu, percorrido, quanto falta, Exec, Exoc, termos, assertividade, negociações, efetividade, sem desdobro, total de equipes e os **recortes** (Fez o corte novamente = Sim), com o tipo (Onde Foi Feito O Corte?) e a porcentagem sobre o Exec. **Baixar o que falta (Excel)** exporta as linhas ainda não percorridas. As bases ficam gravadas no navegador, por mês e pela data em que subiram.
+
+## Pasta conectada na Central de links
+
+O painel não tem botão de conectar pasta. A pasta é conectada uma vez, na [Central de links](https://comercialadrclaude-adr.github.io/Central-Comercial/), e vale para todos os painéis do mesmo endereço (Chrome ou Edge).
+
+- **Onde fica:** IndexedDB `aguas_central_pasta` (versão 1), loja `pasta`, chave `raiz`. Não mude esses nomes. A pasta que o painel guardava antes só é usada quando a Central não tem nenhuma.
+- **Qual pasta é lida:** a subpasta com "Pós-Corte" no nome. A busca olha só o nome das pastas, até 3 níveis abaixo da conectada, e ignora as que começam com ponto. Sem achar, lê a pasta toda.
+- **Permissão:** com "Permitir em todas as visitas" a pasta abre sozinha. Sem isso, aparece o botão "Carregar a pasta", e o primeiro clique em qualquer lugar também carrega.
+- **Data embaixo do nome:** a data de modificação do arquivo mais recente entre os carregados.
+- **Arquivo aberto com duplo clique:** fora do site o painel não enxerga a pasta da Central; use **Importar Excel**.
+- **Código:** `src/pasta-do-painel.js`, igual em todos os repositórios de painéis (o build o junta no HTML único). Ao mudar, copie para os outros.
