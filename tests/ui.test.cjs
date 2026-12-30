@@ -57,6 +57,13 @@ async function importar(page, arquivos, esperaKpis = true) {
   if (esperaKpis) await page.waitForSelector('.kpi-value');
 }
 const statusTitulo = (page) => page.textContent('#status .st-title');
+// coloca uma pasta de fixtures na pasta-raiz da Central (OPFS) e abre o painel com ela
+async function importarPasta(page, dir) {
+  await page.goto(baseUrl);
+  const anda = async (d, sub) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.isDirectory()) await anda(path.join(d, e.name), e.name); else await opfsEscrever(page, e.name, fs.readFileSync(path.join(d, e.name)), sub); } };
+  await anda(dir, null);
+  await conectarNaCentral(page);
+}
 const statusTexto = (page) => page.textContent('#status');
 const PEQUENO = fx('pequeno_xlsxwriter.xlsx');
 const CADASTRO = fx('Cadastro_pequeno.xlsx');
@@ -66,7 +73,7 @@ const KPIS_PEQUENO = ['19', '18', '1', '5', '7'];
 test('estado inicial: sem dados incorporados, com instruções e sem erros', async () => {
   const page = await abrir();
   assert.match(await page.textContent('#view-geral'), /Nenhuma base carregada/);
-  for (const [id, t] of [['#btn-pasta', 'Conectar pasta'], ['#btn-atualizar', 'Atualizar'], ['#btn-importar', 'Importar Excel']]) {
+  for (const [id, t] of [['#btn-atualizar', 'Atualizar'], ['#btn-importar', 'Importar Excel']]) {
     assert.ok(await page.locator(id).isVisible(), t);
     assert.match(await page.textContent(id), new RegExp(t));
   }
@@ -259,7 +266,7 @@ test('Cadastro com todos os meses (coluna Mês/Ano): vale o total do mês da neg
 
 test('Cadastro: pasta "Cadastro" com o arquivo no nome original (data (16).xlsx) é lida como Cadastro, sem erro', async () => {
   const page = await abrir();
-  await page.setInputFiles('#inp-folder', fx('pasta_cadastro'));
+  await importarPasta(page, fx('pasta_cadastro'));
   await page.waitForFunction(() => /Cadastro: 3 matrículas usadas/.test(document.querySelector('#status').textContent), null, { timeout: 30000 });
   assert.doesNotMatch(await statusTexto(page), /Importação parcial|Não importado/);
   assert.match(await statusTitulo(page), /Base carregada: 19 atividades de 1 arquivo/);
@@ -535,10 +542,9 @@ test('nomes alternativos de colunas: cadastro na tela reprocessa os arquivos sel
   await page.context().close();
 });
 
-test('pasta pelo seletor manual (webkitdirectory): ignora ~$, .txt e .xls; nomeia o corrompido; remove duplicatas', async () => {
+test('pasta: ignora ~$, .txt e .xls; nomeia o corrompido; remove duplicatas', async () => {
   const page = await abrir();
-  await page.evaluate(() => { delete window.showDirectoryPicker; });
-  await page.setInputFiles('#inp-folder', fx('pasta_dedup'));
+  await importarPasta(page, fx('pasta_dedup'));
   await page.waitForFunction(() => /Importação parcial|Base carregada/.test(document.querySelector('#status .st-title')?.textContent || ''));
   const meta = JSON.parse(fs.readFileSync(fx('pasta_dedup', '_esperados.json'), 'utf8'));
   const t = await statusTexto(page);
@@ -553,15 +559,12 @@ test('pasta pelo seletor manual (webkitdirectory): ignora ~$, .txt e .xls; nomei
   await page.context().close();
 });
 
-test('modo manual: "Atualizar" pede a pasta novamente e não promete monitoramento', async () => {
+test('importação manual: "Atualizar" pede os arquivos de novo e não promete monitoramento', async () => {
   const page = await abrir();
-  await page.evaluate(() => { delete window.showDirectoryPicker; });
-  await page.setInputFiles('#inp-folder', fx('pasta_dedup'));
-  await page.waitForSelector('.kpi-value');
+  await importar(page, PEQUENO);
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-atualizar')]);
   assert.equal(chooser.isMultiple(), true);
-  assert.match(await statusTitulo(page), /Selecione a pasta novamente/);
-  // sem acesso contínuo, o relógio não dispara leituras
+  assert.match(await statusTitulo(page), /Selecione os arquivos novamente/);
   const antes = await page.evaluate(() => window.__poscorte.state.lastCheck.getTime());
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => window.__poscorte.state.lastCheck.getTime()), antes);
@@ -569,13 +572,19 @@ test('modo manual: "Atualizar" pede a pasta novamente e não promete monitoramen
 });
 
 /* ------------------------------------------------------------------ */
-// Pasta com acesso contínuo: usa uma FileSystemDirectoryHandle real (OPFS) devolvida por um showDirectoryPicker de teste.
-const MOCK_PICKER = () => {
-  window.showDirectoryPicker = async () => {
-    const root = await navigator.storage.getDirectory();
-    return root.getDirectoryHandle('onedrive', { create: true });
-  };
-};
+// Pasta com acesso contínuo: uma FileSystemDirectoryHandle real (OPFS) gravada no banco da Central de links.
+async function conectarNaCentral(page) {
+  await page.evaluate(async () => {
+    const raiz = await (await navigator.storage.getDirectory()).getDirectoryHandle('onedrive', { create: true });
+    await new Promise((ok, erro) => {
+      const r = indexedDB.open('aguas_central_pasta', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('pasta');
+      r.onerror = () => erro(r.error);
+      r.onsuccess = () => { const tx = r.result.transaction('pasta', 'readwrite'); tx.objectStore('pasta').put(raiz, 'raiz'); tx.oncomplete = () => { r.result.close(); ok(); }; };
+    });
+  });
+  await page.reload();
+}
 async function opfsEscrever(page, nome, buf, sub) {
   await page.evaluate(async ([nome, b64, sub]) => {
     const root = await navigator.storage.getDirectory();
@@ -598,12 +607,26 @@ async function opfsApagar(page, nome, sub) {
 const ler = (...p) => fs.readFileSync(fx(...p));
 const aguardaTitulo = (page, re) => page.waitForFunction((s) => new RegExp(s).test(document.querySelector('#status .st-title')?.textContent || ''), re.source, { timeout: 30000 });
 
+test('Central de links: sem pasta mostra o aviso; com a pasta-raiz lê só a subpasta "Pós-Corte" e mostra a data dos arquivos', { timeout: 60000 }, async () => {
+  const page = await abrir({ url: baseUrl });
+  await page.waitForFunction(() => /Nenhuma pasta conectada na Central de links ainda/.test(document.querySelector('#status').textContent));
+  assert.equal(await page.locator('text=Conectar pasta').count(), 0);
+  await opfsEscrever(page, 'a.xlsx', ler('pequeno_xlsxwriter.xlsx'), 'Pós-Corte');
+  await opfsEscrever(page, 'b.xlsx', ler('pasta_dedup', 'snapshot_antigo.xlsx'), 'Outro painel');
+  await conectarNaCentral(page);
+  await aguardaTitulo(page, /Base carregada: 19 atividades de 1 arquivo/);
+  assert.match(await statusTexto(page), /Pasta do painel encontrada: Pós-Corte — lendo só ela/);
+  assert.match(await page.textContent('#dadosAtualizados'), /^Dados atualizados em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}$/);
+  semErros(page);
+  await page.context().close();
+});
+
 test('pasta com acesso contínuo: conectar, atualizar, subpastas, arquivo removido e pasta vazia', { timeout: 120000 }, async () => {
-  const page = await abrir({ url: baseUrl, initScript: MOCK_PICKER });
+  const page = await abrir({ url: baseUrl });
   await opfsEscrever(page, 'snapshot_antigo.xlsx', ler('pasta_dedup', 'snapshot_antigo.xlsx'));
   await opfsEscrever(page, '~$snapshot_antigo.xlsx', Buffer.from('lock'));
   await opfsEscrever(page, 'notas.txt', Buffer.from('x'));
-  await page.click('#btn-pasta');
+  await conectarNaCentral(page);
   await aguardaTitulo(page, /Base carregada: 200 atividades de 1 arquivo/);
   assert.equal(await page.evaluate(() => window.__poscorte.state.source.mode), 'handle');
   // um segundo arquivo em uma subpasta: soma sem duplicar os 150 repetidos
@@ -636,10 +659,10 @@ test('pasta com acesso contínuo: conectar, atualizar, subpastas, arquivo removi
 });
 
 test('pasta grande (mais de 40 arquivos): pede confirmação antes de ler e não trava', { timeout: 120000 }, async () => {
-  const page = await abrir({ url: baseUrl, initScript: MOCK_PICKER });
+  const page = await abrir({ url: baseUrl });
   const buf = ler('pequeno_xlsxwriter.xlsx');
   for (let i = 0; i < 41; i++) await opfsEscrever(page, 'copia' + i + '.xlsx', buf);
-  await page.click('#btn-pasta');
+  await conectarNaCentral(page);
   await aguardaTitulo(page, /Pasta grande: confirme antes de ler/);
   assert.match(await statusTexto(page), /41 arquivos/);
   assert.equal(await page.locator('.kpi-groups').count(), 0, 'nada é lido antes da confirmação');
@@ -656,7 +679,7 @@ test('pasta grande (mais de 40 arquivos): pede confirmação antes de ler e não
 
 test('lê só arquivo novo ou modificado: Atualizar, arquivo novo, arquivo alterado e recarga da página', { timeout: 180000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR' });
-  const page = await abrir({ ctx, url: baseUrl, initScript: MOCK_PICKER });
+  const page = await abrir({ ctx, url: baseUrl });
   const leitura = () => page.evaluate(() => ({ ...window.__poscorte.state.leitura }));
   // clica em Atualizar e espera a leitura terminar de fato (a data da verificação avança e o painel fica livre)
   const atualizar = async () => {
@@ -666,7 +689,7 @@ test('lê só arquivo novo ou modificado: Atualizar, arquivo novo, arquivo alter
   };
   await opfsEscrever(page, 'a.xlsx', ler('pasta_dedup', 'snapshot_antigo.xlsx'));
   await opfsEscrever(page, 'b.xlsx', ler('pasta_dedup', 'sub', 'snapshot_novo.xlsx'));
-  await page.click('#btn-pasta');
+  await conectarNaCentral(page);
   await aguardaTitulo(page, /Base carregada: \d+ atividades de 2 arquivos/);
   assert.deepEqual(await leitura(), { lidos: 2, salvos: 0, memoria: 0 });
 
@@ -757,9 +780,9 @@ test('somente os serviços dos 9 códigos são carregados e as colunas fora de u
 });
 
 test('leitura automática a cada 60 s: só com a página visível e permissão concedida', { timeout: 120000 }, async () => {
-  const page = await abrir({ url: baseUrl, initScript: MOCK_PICKER, clock: true });
+  const page = await abrir({ url: baseUrl, clock: true });
   await opfsEscrever(page, 'a.xlsx', ler('pasta_dedup', 'snapshot_antigo.xlsx'));
-  await page.click('#btn-pasta');
+  await conectarNaCentral(page);
   await aguardaTitulo(page, /Base carregada: 200 atividades/);
   const checagens = () => page.evaluate(() => window.__poscorte.state.lastCheck && window.__poscorte.state.lastCheck.getTime());
   const t0 = await checagens();
@@ -796,9 +819,9 @@ test('leitura automática a cada 60 s: só com a página visível e permissão c
 
 test('a última pasta é lembrada e recarregada ao reabrir o painel (sem guardar os dados)', { timeout: 120000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR' });
-  const page = await abrir({ ctx, url: baseUrl, initScript: MOCK_PICKER });
+  const page = await abrir({ ctx, url: baseUrl });
   await opfsEscrever(page, 'a.xlsx', ler('pasta_dedup', 'snapshot_antigo.xlsx'));
-  await page.click('#btn-pasta');
+  await conectarNaCentral(page);
   await aguardaTitulo(page, /Base carregada: 200 atividades/);
   await page.reload();
   await aguardaTitulo(page, /Base carregada: 200 atividades/);
@@ -808,16 +831,15 @@ test('a última pasta é lembrada e recarregada ao reabrir o painel (sem guardar
   // permissão a confirmar: banner com botão de reconectar
   await page.close();
   const page2 = await ctx.newPage();
-  await page2.addInitScript(MOCK_PICKER);
   await page2.addInitScript(() => {
     const orig = FileSystemHandle.prototype.queryPermission;
     FileSystemHandle.prototype.queryPermission = async function () { return 'prompt'; };
     FileSystemHandle.prototype.requestPermission = async function () { return 'granted'; };
   });
   await page2.goto(baseUrl);
-  await page2.waitForFunction(() => /Última pasta usada/.test(document.querySelector('#status')?.textContent || ''));
+  await page2.waitForFunction(() => /conectada na Central de links/.test(document.querySelector('#status')?.textContent || ''));
   assert.equal(await page2.locator('.kpi-groups').count(), 0, 'não carrega sem autorização');
-  await page2.click('#status button:has-text("Reconectar pasta")');
+  await page2.click('#status button:has-text("Carregar a pasta “onedrive”")');
   await aguardaTitulo(page2, /Base carregada: 200 atividades/);
   await ctx.close();
 });
@@ -1140,7 +1162,7 @@ print(json.dumps({'abas': wb.sheetnames, 'linhas': [[c.value for c in row] for r
   assert.equal(await page.textContent('.basecard h3'), 'Base_Campo_28_09_2026.xlsx');
   assert.equal(await miniTxt(page, 'total'), '4');
   assert.equal(await miniTxt(page, 'percorrido'), '0', 'sem o realizado carregado nada foi percorrido');
-  assert.match(await page.textContent('.basecard'), /conecte a pasta/);
+  assert.match(await page.textContent('.basecard'), /carregue a pasta/);
   // excluir
   page.once('dialog', (d) => d.accept());
   await page.click('.basecard button[aria-label^="Excluir"]');

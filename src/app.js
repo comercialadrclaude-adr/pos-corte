@@ -232,8 +232,6 @@
   /* Fontes: pasta (acesso contínuo ou seleção manual) e arquivos        */
   /* ------------------------------------------------------------------ */
 
-  const temPicker = () => typeof window.showDirectoryPicker === 'function';
-
   const idb = {
     open() {
       return new Promise((res, rej) => {
@@ -497,6 +495,8 @@
       state.ignoradosFormato = ignoradosFormato;
       state.lastRead = new Date();
       state.leitura = leitura;
+      const s0 = state.source;
+      PastaPainel.mostraData('pos_corte', $('#top-sub').previousElementSibling, ok.concat(cadastros, avulsos).map((r) => ({ nome: r.name, modificado: r.lastModified })));
       calcularCobertura(ok);
       sanitizarFiltros();
       resetarAnalitico();
@@ -524,6 +524,7 @@
           : (opts.auto && novos.length ? 'Pasta atualizada: ' : 'Base carregada: ') + fmtInt(cons.records.length) + ' ' + plural(cons.records.length, 'atividade', 'atividades') + ' de ' + ok.length + ' ' + plural(ok.length, 'arquivo', 'arquivos'),
         detail:
           (parcial ? fmtInt(cons.records.length) + ' atividades foram carregadas dos arquivos válidos. ' : '') +
+          (s0 && s0.mode === 'handle' ? state.avisoPasta || '' : '') +
           'Lidos do arquivo agora: ' + leitura.lidos + ' · reaproveitados (já lidos antes): ' + (leitura.salvos + leitura.memoria) + '. ' +
           (cons.anuladas ? fmtInt(cons.anuladas) + ' ' + plural(cons.anuladas, 'atividade fora de Finalizada/Encerrada com Ocorrência', 'atividades fora de Finalizada/Encerrada com Ocorrência') + ' não contam. ' : '') +
           (cons.duplicatas ? fmtInt(cons.duplicatas) + ' ' + plural(cons.duplicatas, 'duplicata removida', 'duplicatas removidas') + '. ' : '') +
@@ -551,6 +552,7 @@
     state.cobertura = { indisponiveis, semRecorte, semMatricula };
   }
 
+  /** auto: conferência de 60 s. A permissão já vem confirmada pela pasta da Central (pastaCentral); aqui só se confere se ela expirou. */
   async function lerPastaHandle(auto) {
     const s = state.source;
     if (!s || s.mode !== 'handle') return;
@@ -570,41 +572,39 @@
       const entries = await listarPasta(s.handle, '', 0);
       await carregar(entries, { auto });
     } catch (err) {
-      setStatus({ kind: 'error', title: 'Não foi possível ler a pasta', detail: friendly(err) + (state.records.length ? ' A base anterior foi mantida.' : '') });
+      setStatus({ kind: 'error', title: 'Não foi possível ler a pasta', detail: (PastaPainel.sumiu(err) ? PastaPainel.TEXTOS.sumiu(s.name) : friendly(err)) + (state.records.length ? ' A base anterior foi mantida.' : '') });
     }
   }
 
-  async function conectarPasta() {
-    if (temPicker()) {
-      let handle;
-      try {
-        handle = await window.showDirectoryPicker({ id: 'pos-corte-onedrive', mode: 'read' });
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-        setStatus({ kind: 'error', title: 'Não foi possível abrir o seletor de pasta', detail: err && err.message });
-        return;
-      }
-      state.source = { kind: 'folder', mode: 'handle', name: handle.name, handle };
-      state.lastSig = '';
-      state.limiteConfirmado = false;
-      idb.set('pasta', handle).catch(() => {});
+  /* A pasta é conectada na Central de links (pasta-do-painel.js); aqui não há "Conectar pasta". */
+  const PastaPainel = window.PastaDoPainel;
+  const pastaCentral = PastaPainel.liga({
+    painel: 'pos_corte',
+    reserva: () => idb.get('pasta'),
+    estado: ({ tipo, texto, nome }) => {
+      const central = { label: 'Abrir a Central de links', run: () => { location.href = PastaPainel.CENTRAL; } };
+      const carregarPasta = { label: '▶ Carregar a pasta “' + nome + '”', run: () => pastaCentral.carregar() };
+      if (tipo === 'sem-pasta') setStatus({ kind: 'info', title: texto.slice(0, texto.indexOf('.') + 1), detail: texto.slice(texto.indexOf('.') + 2), actions: [central] });
+      else if (tipo === 'sem-navegador') setStatus({ kind: 'warning', title: 'Use o Chrome ou o Edge', detail: texto });
+      else if (tipo === 'clique') setStatus({ kind: 'info', title: 'Pasta “' + nome + '” conectada na Central de links', detail: 'O navegador pede um clique para liberar a leitura. Escolha “Permitir em todas as visitas” e ela abre sozinha nas próximas vezes.', actions: [carregarPasta] });
+      else if (tipo === 'erro') setStatus({ kind: 'error', title: 'Não foi possível ler a pasta', detail: texto + (state.records.length ? ' A base anterior foi mantida.' : ''), actions: [carregarPasta, central] });
+      else if (tipo === 'lendo') { state.avisoPasta = ''; setStatus({ kind: 'info', title: texto }); }
+      else if (tipo === 'achou' || tipo === 'nao-achou') state.avisoPasta = texto + (texto.endsWith('.') ? ' ' : '. ');
+    },
+    ler: async ({ pasta, nome }) => {
+      const mesma = state.source && state.source.mode === 'handle' && state.source.name === nome;
+      state.source = { kind: 'folder', mode: 'handle', name: nome, handle: pasta };
+      if (!mesma) { state.lastSig = ''; state.limiteConfirmado = false; }
       await lerPastaHandle(false);
-    } else {
-      $('#inp-folder').click();
-    }
-  }
+    },
+  });
 
   function atualizar() {
     const s = state.source;
-    if (!s) return conectarPasta();
-    if (s.mode === 'handle') return lerPastaHandle(false);
-    if (s.kind === 'folder') {
-      setStatus({ kind: 'info', title: 'Selecione a pasta novamente', detail: 'Este navegador não mantém acesso contínuo à pasta. Escolha-a de novo para reler os arquivos.' });
-      $('#inp-folder').click();
-    } else {
-      setStatus({ kind: 'info', title: 'Selecione os arquivos novamente', detail: 'A importação manual não monitora os arquivos. Selecione-os de novo para reler.' });
-      $('#inp-files').click();
-    }
+    if (state.loading) return;
+    if (!s || s.mode === 'handle') return pastaCentral.carregar();
+    setStatus({ kind: 'info', title: 'Selecione os arquivos novamente', detail: 'A importação manual não monitora os arquivos. Selecione-os de novo para reler.' });
+    $('#inp-files').click();
   }
 
   /** Reconsolida (ex.: arquivo marcado como complementar) sem invalidar o que já foi lido. */
@@ -626,16 +626,6 @@
     else if (s.entries) await carregar(s.entries, {});
   }
 
-  $('#inp-folder').addEventListener('change', (e) => {
-    const files = e.target.files;
-    if (!files || !files.length) return;
-    const primeiro = files[0].webkitRelativePath || '';
-    state.source = { kind: 'folder', mode: 'input', name: primeiro.split('/')[0] || 'pasta selecionada', entries: entradasDeArquivos(files) };
-    state.lastSig = '';
-    state.limiteConfirmado = false;
-    carregar(state.source.entries, {});
-    e.target.value = '';
-  });
   $('#inp-files').addEventListener('change', (e) => {
     const files = e.target.files;
     if (!files || !files.length) return;
@@ -657,28 +647,6 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.lastCheck && Date.now() - state.lastCheck.getTime() >= INTERVALO_MS) verificarPasta();
   });
-
-  async function restaurarPasta() {
-    if (!temPicker() || !window.indexedDB) return;
-    let handle;
-    try { handle = await idb.get('pasta'); } catch (_) { return; }
-    if (!handle || state.source) return;
-    state.source = { kind: 'folder', mode: 'handle', name: handle.name, handle, restaurada: true };
-    let perm = 'prompt';
-    try { perm = await handle.queryPermission({ mode: 'read' }); } catch (_) { /* ignora */ }
-    if (perm === 'granted') {
-      await lerPastaHandle(false);
-    } else {
-      setStatus({
-        kind: 'info',
-        title: 'Última pasta usada: "' + handle.name + '"',
-        detail: 'Autorize a leitura para carregar os arquivos novamente.',
-        actions: [{ label: 'Reconectar pasta', run: () => lerPastaHandle(false) }],
-      });
-    }
-    renderActions();
-    renderSideFoot();
-  }
 
   /* ------------------------------------------------------------------ */
   /* Filtros e cálculo                                                   */
@@ -818,10 +786,6 @@
   function renderActions() {
     const s = state.source;
     const carregando = state.loading;
-    const pasta = $('#btn-pasta');
-    pasta.replaceChildren(icon('folder'), h('span', { text: s && s.kind === 'folder' ? 'Trocar pasta' : 'Conectar pasta' }));
-    pasta.disabled = carregando;
-    pasta.className = 'btn' + (!s ? ' primary' : '');
     const at = $('#btn-atualizar');
     at.replaceChildren(icon('refresh'), h('span', { text: 'Atualizar' }));
     at.querySelector('svg').classList.toggle('spin', carregando);
@@ -839,7 +803,6 @@
     pd.disabled = carregando || !state.records.length;
     pd.title = 'Abre a impressão do navegador com o painel formatado; escolha "Salvar como PDF"';
   }
-  $('#btn-pasta').addEventListener('click', conectarPasta);
   $('#btn-atualizar').addEventListener('click', atualizar);
   $('#btn-importar').addEventListener('click', () => $('#inp-files').click());
   $('#btn-excel').addEventListener('click', () => exportarExcel());
@@ -1216,18 +1179,17 @@
   /* ------------------------------------------------------------------ */
 
   function estadoVazio() {
-    const suportaPasta = temPicker();
     return h('div', { class: 'card empty' },
       icon('folder', 40),
       h('h2', { text: 'Nenhuma base carregada' }),
       h('p', { text: 'O painel calcula os indicadores a partir dos arquivos Excel (.xlsx) da pasta do OneDrive. Nenhum dado é enviado para a internet: a leitura acontece neste computador.' }),
       h('ol', null,
-        h('li', { text: suportaPasta ? 'Clique em "Conectar pasta" e escolha a pasta sincronizada do OneDrive (as subpastas também são lidas).' : 'Clique em "Conectar pasta" e escolha a pasta sincronizada do OneDrive (este navegador exige selecionar a pasta a cada atualização).' }),
+        h('li', { text: 'Conecte a pasta uma vez na Central de links. Este painel acha nela a pasta “Pós-Corte” e lê só ela (as subpastas também são lidas).' }),
         h('li', { text: 'Ou clique em "Importar Excel" para escolher um ou vários arquivos .xlsx.' }),
         h('li', { text: 'Depois, use "Atualizar" (ou aguarde a leitura automática de 60 s, quando o navegador permitir).' })),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn primary', type: 'button', onclick: conectarPasta }, icon('folder'), 'Conectar pasta'),
-        h('button', { class: 'btn', type: 'button', onclick: () => $('#inp-files').click() }, icon('upload'), 'Importar Excel'))
+        h('a', { class: 'btn primary', href: PastaPainel.CENTRAL }, icon('folder'), 'Abrir a Central de links'),
+        h('button', { class: 'btn', type: 'button', 'data-pasta-ignora': '', onclick: () => $('#inp-files').click() }, icon('upload'), 'Importar Excel'))
     );
   }
 
@@ -1565,7 +1527,7 @@
       h('ul', null,
         li('Lê apenas as colunas usadas e só os arquivos novos ou modificados. Lê .xlsx sem senha. Não lê .xls, .xlsb, arquivos com senha nem ZIP64. Fórmulas são lidas pelo resultado gravado, sem recalcular.'),
         li('Arquivos com menos colunas ou outra aba principal são aceitos: a aba "Base" é preferida; sem ela, vale a única aba com as colunas esperadas. Indicadores sem a coluna necessária são marcados como indisponíveis, nunca como zero silencioso.'),
-        li('Este painel não grava no OneDrive nem atualiza com a página fechada. A base carregada não fica salva no arquivo HTML: ao reabrir, conecte a pasta novamente (o navegador pode lembrar a última pasta).'))
+        li('Este painel não grava no OneDrive nem atualiza com a página fechada. A base carregada não fica salva no arquivo HTML: ao reabrir, o painel lê de novo a pasta conectada na Central de links.'))
     );
   }
 
@@ -1742,7 +1704,7 @@
     const notas = [];
     if (av.duplicadas) notas.push('Linhas repetidas: a base tem ' + fmtInt(b.linhas.length) + ' linhas, mas ' + fmtInt(av.duplicadas) + ' ' + plural(av.duplicadas, 'repete uma matrícula', 'repetem matrículas') + ' já listada' + (av.duplicadas === 1 ? '' : 's') + ' (o mesmo imóvel aparece mais de uma vez). ' + plural(av.duplicadas, 'Ela conta', 'Elas contam') + ' uma só vez: o total é de matrículas distintas (' + fmtInt(av.total) + ').');
     if (av.semChave) notas.push(fmtInt(av.semChave) + ' ' + plural(av.semChave, 'linha sem', 'linhas sem') + ' matrícula (contam como faltantes).');
-    if (!state.records.length) notas.push('As atividades realizadas ainda não foram carregadas: conecte a pasta para calcular o percorrido.');
+    if (!state.records.length) notas.push('As atividades realizadas ainda não foram carregadas: carregue a pasta para calcular o percorrido.');
     else if (av.percorridos === 0 && av.exemploBase) notas.push('Nenhuma matrícula achou atividade' + (b.dataBase ? ' a partir de ' + dataBR(b.dataBase) + ' (limpe a "Data da base" para considerar qualquer data)' : '') + '. Exemplo de matrícula na base: "' + av.exemploBase + '"; exemplo no realizado: "' + av.exemploRealizado + '".');
     return h('article', { class: 'basecard', dataset: { baseId: b.id }, 'aria-label': 'Base ' + b.nome },
       h('div', { class: 'basehead' },
@@ -1869,13 +1831,10 @@
     renderTudo();
     if (typeof DecompressionStream === 'undefined' || typeof Blob === 'undefined' || !Blob.prototype.stream) {
       setStatus({ kind: 'error', title: 'Navegador sem suporte', detail: 'Este painel precisa de um Chrome ou Edge atualizado para ler arquivos Excel.' });
-      for (const id of ['#btn-pasta', '#btn-atualizar', '#btn-importar']) $(id).disabled = true;
+      for (const id of ['#btn-atualizar', '#btn-importar']) $(id).disabled = true;
       return;
     }
-    if (!temPicker()) {
-      setStatus({ kind: 'info', title: 'Seleção manual de pasta', detail: 'Este navegador não permite acesso contínuo à pasta. Use "Conectar pasta" para escolhê-la e selecione-a de novo quando quiser atualizar. Para leitura automática a cada 60 s, abra o painel no Chrome ou no Edge.' });
-    }
-    restaurarPasta();
+    pastaCentral.iniciar();
     carregarBases();
   }
   window.__poscorte = { state, PC, carregar, get vm() { return vm; }, get anRows() { return anRows; } }; // gancho para testes e diagnóstico

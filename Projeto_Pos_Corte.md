@@ -31,7 +31,7 @@ A base real tem nomes de solicitantes, matrículas e débitos. Por isso **o HTML
 ## 3. Como usar
 
 1. Abra `Acompanhamento_Pos_Corte.html` no Chrome ou no Edge.
-2. Clique em **Conectar pasta** e escolha a pasta sincronizada do OneDrive que recebe os arquivos `.xlsx` (as subpastas também são lidas). Ou use **Importar Excel** para escolher um ou vários arquivos.
+2. A pasta é conectada uma vez na Central de links; o painel acha nela a pasta "Pós-Corte" e lê os arquivos `.xlsx` (as subpastas também são lidas). Ou use **Importar Excel** para escolher um ou vários arquivos.
 3. Use **Atualizar** quando houver arquivos novos. Só arquivos **novos ou modificados** (nome + tamanho + data de modificação) são lidos do disco; os demais vêm do que já foi lido, inclusive depois de recarregar a página. Com acesso contínuo à pasta, o painel também relê sozinho a cada 60 s enquanto a página está visível.
 4. Filtre por data inicial/final, cidade, frente e equipe; escolha o indicador dos gráficos.
 5. Clique em um cartão para abrir o analítico daquele indicador; clique em um mês ou em um item de ranking para filtrar (clicar de novo limpa).
@@ -40,8 +40,8 @@ A base real tem nomes de solicitantes, matrículas e débitos. Por isso **o HTML
 
 ### Funcionamento da pasta
 
-- **Acesso contínuo** (Chrome/Edge com a API de pastas): o painel guarda o *acesso* à última pasta (não os dados). Ao reabrir, recarrega sozinho se a permissão ainda valer; caso contrário mostra o botão **Reconectar pasta**. A leitura a cada 60 s só ocorre com a página visível e a permissão concedida; se a permissão expirar, aparece um aviso e a base atual é mantida.
-- **Seleção manual** (navegadores sem a API): "Conectar pasta" abre o seletor de pasta e "Atualizar" pede a pasta de novo. Não há monitoramento automático nesse modo.
+- **Pasta da Central de links** (Chrome/Edge): o painel usa o *acesso* guardado pela Central (não os dados). Ao reabrir, recarrega sozinho se a permissão ainda valer; caso contrário mostra o botão **Carregar a pasta** e também lê no primeiro clique na página.
+- **Outros navegadores ou arquivo aberto com duplo clique**: só **Importar Excel**, sem monitoramento automático.
 - Arquivos temporários `~$` são ignorados; `.xls`, `.xlsb` e `.xlsm` são listados como ignorados (formato não suportado).
 - **Leitura incremental:** só os arquivos novos ou alterados (nome + tamanho + data de modificação) são lidos do arquivo; os demais reaproveitam a leitura anterior (memória da página ou o que ficou gravado no navegador). A mensagem ao final informa "lidos agora" e "reaproveitados". Trocar a versão das regras ou cadastrar nome alternativo de coluna invalida o que estava gravado.
 - **Pasta grande:** mais de 40 arquivos para ler, ou mais de 800 MB, exigem confirmação ("Ler mesmo assim") antes da leitura, inclusive ao reabrir a última pasta.

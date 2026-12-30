@@ -96,7 +96,7 @@ A base só traz atividades cujo `Código/Descrição` começa com: 110010, 11001
 
 A pasta é sincronizada no computador; digitar `C:\...` em uma página não a conecta. Preserve:
 
-- seleção da pasta pelo usuário (subpastas incluídas), botão Atualizar e leitura a cada 60 s **só** com a página visível e permissão de acesso contínuo;
+- pasta conectada na Central de links (não há "Conectar pasta" no painel; subpastas incluídas), data do arquivo mais recente embaixo do nome, botão Atualizar e leitura a cada 60 s **só** com a página visível e permissão de acesso contínuo;
 - importação manual de arquivos; seleção manual de pasta quando a API não existe (sem monitoramento automático nesse modo);
 - lembrar a última pasta (guarda o acesso, **não** os dados) e oferecer "Reconectar pasta";
 - mensagens claras de carregamento, conclusão e erro; nome dos arquivos que falharam, com o motivo; aviso explícito de importação parcial; base anterior preservada quando nenhuma base válida for carregada;
